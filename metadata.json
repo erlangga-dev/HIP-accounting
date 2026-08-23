@@ -1,0 +1,7 @@
+{
+  "name": "SME Finance Tracker - Epoxy Applicator",
+  "description": "Sistem pencatatan keuangan internal & pelacakan pengeluaran proyek untuk aplikator epoxy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
