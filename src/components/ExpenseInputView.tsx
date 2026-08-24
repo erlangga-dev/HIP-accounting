@@ -99,8 +99,8 @@ export const ExpenseInputView: React.FC<ExpenseInputViewProps> = ({
     setAiExtractedDetails(null);
 
     try {
-      // 1. OCR with Tesseract
-      const worker = await Tesseract.createWorker('eng');
+      // 1. OCR with Tesseract (English + Indonesian)
+      const worker = await Tesseract.createWorker('ind+eng');
       const { data: { text } } = await worker.recognize(imageSrc);
       await worker.terminate();
 

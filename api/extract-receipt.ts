@@ -21,43 +21,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const prompt = `
-Anda adalah asisten keuangan ahli untuk perusahaan kontraktor epoxy.
-Tugas Anda adalah membaca teks acak/berantakan dari hasil OCR struk/nota belanja, dan mengekstrak detailnya ke dalam format JSON.
+Anda adalah asisten keuangan ahli yang menganalisis teks hasil OCR dari struk, nota, bon, invoice, atau kwitansi Indonesia.
+Teks dari OCR sering kali berantakan, salah huruf, atau terpotong. Gunakan logika dan konteks untuk menebak data yang benar.
 
-Teks hasil OCR dari struk belanja:
+Teks hasil OCR:
 """
 ${text}
 """
 
-Instruksi:
-1. Temukan nama toko/vendor (vendor).
-2. Temukan total jumlah uang belanja dalam angka (amount).
-3. Temukan tanggal struk dalam format YYYY-MM-DD (date). Jika tidak ada, gunakan tanggal hari ini atau biarkan kosong.
-4. Temukan ringkasan barang yang dibeli (description). Maksimal 1 kalimat singkat.
-5. Tentukan kategori pengeluaran (subCategory) berdasarkan barang yang dibeli. Pilih salah satu dari nilai persis berikut:
-   - 'material_epoxy' (Resin, Primer, Bodycoat, Topcoat, Hardener, Silica, Thinner, Cat)
-   - 'upah_tukang' (Upah mandor, aplikator, kuli)
-   - 'sewa_alat' (Grinding, polisher, vacuum, genset)
-   - 'transport_bbm' (Bensin, tol, kargo, parkir)
-   - 'operasional_kantor' (ATK, listrik, internet, dll)
-   - 'konsumsi_proyek' (Makan siang, kopi, air mineral)
-   - 'lainnya' (Jika tidak masuk di atas)
+INSTRUKSI PENTING:
+1. VENDOR: Temukan nama toko, perusahaan, atau penyedia jasa. Cari di bagian atas struk (logo, header). Contoh: "Rosalia Express", "Indomaret", "SPBU Pertamina", dll.
+2. AMOUNT (TOTAL UANG): Cari angka terbesar yang merupakan TOTAL BAYAR / GRAND TOTAL. Biasanya ada kata "Total", "Total Bayar", "Grand Total", "Jumlah", atau "Rp" di dekatnya. HARUS berupa angka bulat tanpa titik pemisah ribuan. Contoh: jika tertulis "Rp.198.000" atau "Rp 198.000", maka amount = 198000. Jika tertulis "1.450.000", maka amount = 1450000. JANGAN masukkan 0 kecuali benar-benar tidak ada angka sama sekali.
+3. DATE (TANGGAL): Cari tanggal transaksi. Format output: YYYY-MM-DD. Cari kata "Tgl", "Tanggal", "Date", atau pola tanggal seperti "13-02-2026", "2026-02-13", "13 Feb 2026". Jika tidak ditemukan, kembalikan string kosong "".
+4. DESCRIPTION: Ringkasan singkat isi transaksi dalam 1 kalimat. Contoh: "Pengiriman paket via Rosalia Express ke Karanganyar", "Pembelian bahan bangunan", dll.
+5. SUBCATEGORY: Pilih SATU dari daftar berikut yang paling cocok:
+   - 'material_epoxy' (Material bangunan, cat, resin, primer, semen, pasir, besi)
+   - 'upah_tukang' (Upah pekerja, mandor, tukang, kuli)
+   - 'sewa_alat' (Sewa mesin, alat berat, genset, scaffolding)
+   - 'transport_bbm' (Bensin, solar, tol, parkir, pengiriman barang, ekspedisi, kargo, ongkir)
+   - 'operasional_kantor' (ATK, listrik, internet, sewa kantor, pulsa)
+   - 'konsumsi_proyek' (Makan, minum, snack, katering)
+   - 'lainnya' (Jika tidak cocok dengan kategori manapun)
 
-Kembalikan respon HANYA dalam format JSON MURNI tanpa markdown atau teks tambahan apapun. Gunakan key berikut persis:
-{
-  "vendor": "string",
-  "amount": number,
-  "date": "YYYY-MM-DD",
-  "description": "string",
-  "subCategory": "string"
-}
+PENTING: Kembalikan HANYA JSON murni tanpa markdown, tanpa backtick, tanpa penjelasan. Format PERSIS:
+{"vendor":"string","amount":number,"date":"YYYY-MM-DD","description":"string","subCategory":"string"}
 `;
 
-    // Call DeepSeek via OpenAI SDK
     const completion = await openai.chat.completions.create({
-      model: 'deepseek-chat', // we use chat model as it's faster and good enough for extraction
+      model: 'deepseek-chat',
       messages: [{ role: 'user', content: prompt }],
-      temperature: 0.1, // Low temperature for consistent JSON
+      temperature: 0.1,
     });
 
     const aiMessage = completion.choices[0].message.content || '';
