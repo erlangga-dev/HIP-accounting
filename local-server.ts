@@ -57,31 +57,52 @@ PENTING: Kembalikan HANYA JSON murni tanpa markdown, tanpa backtick, tanpa penje
     const jsonString = aiMessage.replace(/```json/g, '').replace(/```/g, '').trim();
     const parsedData = JSON.parse(jsonString);
 
-    // Robust amount parsing: handle Indonesian formats like "198.000" or "Rp.198.000"
-    let amount = parsedData.amount;
-    if (typeof amount === 'string') {
-      const cleaned = amount.replace(/[Rp.\s]/gi, '').replace(/,/g, '');
-      amount = parseInt(cleaned, 10) || 0;
-    }
-    if (typeof amount === 'number' && amount < 1000 && amount > 0) {
-      amount = amount * 1000;
-    }
+    // ====== FLEXIBLE AMOUNT PARSING ======
+    const parseFlexibleAmount = (raw: any): number => {
+      if (typeof raw === 'number') {
+        if (Number.isInteger(raw) && raw >= 1000) return raw;
+        if (Number.isInteger(raw) && raw > 0 && raw < 1000) return raw * 1000;
+        if (!Number.isInteger(raw) && raw > 0) {
+          const asStr = String(raw);
+          if (asStr.includes('.')) {
+            const parts = asStr.split('.');
+            return parseInt(parts.join(''), 10) || 0;
+          }
+        }
+        return raw;
+      }
+      if (typeof raw === 'string') {
+        let cleaned = raw
+          .replace(/rp\.?\s*/gi, '')
+          .replace(/\s/g, '')
+          .trim();
+        const dotCount = (cleaned.match(/\./g) || []).length;
+        if (dotCount >= 1) {
+          const parts = cleaned.split('.');
+          const lastPart = parts[parts.length - 1];
+          if (lastPart.length === 3) {
+            cleaned = parts.join('');
+          }
+        }
+        cleaned = cleaned.replace(/,/g, '');
+        return parseInt(cleaned, 10) || 0;
+      }
+      return 0;
+    };
 
-    // Fallback: if amount is still 0, try to extract from raw OCR text
+    let amount = parseFlexibleAmount(parsedData.amount);
+
     if (!amount || amount === 0) {
       const amountPatterns = [
         /(?:total\s*bayar|grand\s*total|total|jumlah)\s*[:\s]*(?:rp\.?\s*)?([0-9][0-9.,]*)/gi,
         /rp\.?\s*([0-9][0-9.,]{4,})/gi,
+        /([0-9]{1,3}(?:\.[0-9]{3})+)/g,
       ];
       for (const pattern of amountPatterns) {
         const match = pattern.exec(text);
         if (match) {
-          const cleaned = match[1].replace(/\./g, '').replace(/,/g, '');
-          const parsed = parseInt(cleaned, 10);
-          if (parsed > 0) {
-            amount = parsed;
-            break;
-          }
+          amount = parseFlexibleAmount(match[1]);
+          if (amount > 0) break;
         }
       }
     }

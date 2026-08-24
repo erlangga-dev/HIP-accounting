@@ -59,33 +59,66 @@ PENTING: Kembalikan HANYA JSON murni tanpa markdown, tanpa backtick, tanpa penje
     const jsonString = aiMessage.replace(/```json/g, '').replace(/```/g, '').trim();
     const parsedData = JSON.parse(jsonString);
 
-    // Robust amount parsing: handle Indonesian formats like "198.000" or "Rp.198.000"
-    let amount = parsedData.amount;
-    if (typeof amount === 'string') {
-      // Remove "Rp", "Rp.", spaces, and dots as thousand separators
-      const cleaned = amount.replace(/[Rp.\s]/gi, '').replace(/,/g, '');
-      amount = parseInt(cleaned, 10) || 0;
-    }
-    if (typeof amount === 'number' && amount < 1000 && amount > 0) {
-      // If DeepSeek returned 198 instead of 198000, it probably dropped the ".000"
-      amount = amount * 1000;
-    }
+    // ====== FLEXIBLE AMOUNT PARSING ======
+    // Handles all formats: "Rp.198.000", "Rp 198.000", "198.000", "198000", 
+    // "Rp1.450.000", "1,450,000", "1450000", 198.000, "198000", etc.
+    const parseFlexibleAmount = (raw: any): number => {
+      if (typeof raw === 'number') {
+        // If it's already a valid number like 198000, return directly
+        if (Number.isInteger(raw) && raw >= 1000) return raw;
+        // If it looks truncated (e.g. 198 instead of 198000), multiply
+        if (Number.isInteger(raw) && raw > 0 && raw < 1000) return raw * 1000;
+        // If it's a float like 198.0 (from "198.000" parsed as float), fix it
+        if (!Number.isInteger(raw) && raw > 0) {
+          const asStr = String(raw);
+          // "198.000" parsed as float = 198.0, original was likely 198000
+          if (asStr.includes('.')) {
+            const parts = asStr.split('.');
+            return parseInt(parts.join(''), 10) || 0;
+          }
+        }
+        return raw;
+      }
+      if (typeof raw === 'string') {
+        // Strip everything except digits: "Rp.198.000" -> "198000"
+        let cleaned = raw
+          .replace(/rp\.?\s*/gi, '')  // Remove Rp, Rp., Rp with space
+          .replace(/\s/g, '')          // Remove spaces
+          .trim();
+        
+        // Detect Indonesian format: dots as thousand separator (e.g. "198.000", "1.450.000")
+        // vs decimal dot (e.g. "198.50")
+        const dotCount = (cleaned.match(/\./g) || []).length;
+        if (dotCount >= 1) {
+          // Check if last segment after dot is exactly 3 digits = thousand separator
+          const parts = cleaned.split('.');
+          const lastPart = parts[parts.length - 1];
+          if (lastPart.length === 3) {
+            // It's thousand separator format: "198.000" -> "198000"
+            cleaned = parts.join('');
+          }
+        }
+        // Remove any remaining commas (e.g. "1,450,000" -> "1450000")
+        cleaned = cleaned.replace(/,/g, '');
+        return parseInt(cleaned, 10) || 0;
+      }
+      return 0;
+    };
+
+    let amount = parseFlexibleAmount(parsedData.amount);
 
     // Fallback: if amount is still 0, try to extract from raw OCR text
     if (!amount || amount === 0) {
       const amountPatterns = [
         /(?:total\s*bayar|grand\s*total|total|jumlah)\s*[:\s]*(?:rp\.?\s*)?([0-9][0-9.,]*)/gi,
         /rp\.?\s*([0-9][0-9.,]{4,})/gi,
+        /([0-9]{1,3}(?:\.[0-9]{3})+)/g, // Match patterns like 198.000 or 1.450.000
       ];
       for (const pattern of amountPatterns) {
         const match = pattern.exec(text);
         if (match) {
-          const cleaned = match[1].replace(/\./g, '').replace(/,/g, '');
-          const parsed = parseInt(cleaned, 10);
-          if (parsed > 0) {
-            amount = parsed;
-            break;
-          }
+          amount = parseFlexibleAmount(match[1]);
+          if (amount > 0) break;
         }
       }
     }
