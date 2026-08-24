@@ -59,6 +59,39 @@ PENTING: Kembalikan HANYA JSON murni tanpa markdown, tanpa backtick, tanpa penje
     const jsonString = aiMessage.replace(/```json/g, '').replace(/```/g, '').trim();
     const parsedData = JSON.parse(jsonString);
 
+    // Robust amount parsing: handle Indonesian formats like "198.000" or "Rp.198.000"
+    let amount = parsedData.amount;
+    if (typeof amount === 'string') {
+      // Remove "Rp", "Rp.", spaces, and dots as thousand separators
+      const cleaned = amount.replace(/[Rp.\s]/gi, '').replace(/,/g, '');
+      amount = parseInt(cleaned, 10) || 0;
+    }
+    if (typeof amount === 'number' && amount < 1000 && amount > 0) {
+      // If DeepSeek returned 198 instead of 198000, it probably dropped the ".000"
+      amount = amount * 1000;
+    }
+
+    // Fallback: if amount is still 0, try to extract from raw OCR text
+    if (!amount || amount === 0) {
+      const amountPatterns = [
+        /(?:total\s*bayar|grand\s*total|total|jumlah)\s*[:\s]*(?:rp\.?\s*)?([0-9][0-9.,]*)/gi,
+        /rp\.?\s*([0-9][0-9.,]{4,})/gi,
+      ];
+      for (const pattern of amountPatterns) {
+        const match = pattern.exec(text);
+        if (match) {
+          const cleaned = match[1].replace(/\./g, '').replace(/,/g, '');
+          const parsed = parseInt(cleaned, 10);
+          if (parsed > 0) {
+            amount = parsed;
+            break;
+          }
+        }
+      }
+    }
+
+    parsedData.amount = amount;
+
     return res.status(200).json({ success: true, data: parsedData });
   } catch (error: any) {
     console.error('DeepSeek Extraction Error:', error);
